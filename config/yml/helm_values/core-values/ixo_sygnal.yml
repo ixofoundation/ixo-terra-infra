@@ -26,7 +26,8 @@ ingress:
 #     database: ""
 #     sslmode: require
 # Secret files mounted at /secrets/ in the pod.
-# Values must be base64-encoded content stored in vault.
+# Vault must hold the raw file contents (PEM/JSON text), NOT base64: the chart's secret.yaml writes them via
+# stringData, so whatever is in Vault is exactly what Sygnal reads from disk.
 # Requires helm chart support for secretFiles + extraVolumes/extraVolumeMounts.
 secretFiles:
   AuthKey_G73NBYKQL3.p8: '<path:${vault_mount}/data/ixo-sygnal#APNS_P8_KEY>'

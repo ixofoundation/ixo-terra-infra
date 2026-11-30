@@ -2287,9 +2287,12 @@ module "ixo_sygnal" {
   }
   create_kv = var.environments[terraform.workspace].application_configs["ixo_sygnal"].create_kv
   kv_defaults = {
-    APNS_P8_KEY                   = "" # base64-encoded content of AuthKey_G73NBYKQL3.p8
-    FIREBASE_SERVICE_ACCOUNT_JSON = "" # base64-encoded content of ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
-    LITE_VAPID_PRIVATE_KEY        = "" # base64-encoded content of Portal Lite's VAPID private key PEM (webpush app earth.ixo.lite.web)
+    # Raw file contents, NOT base64: the chart's secret.yaml puts these in stringData, so the bytes land in
+    # /secrets/<file> verbatim. A base64 value makes Sygnal fail to load the key at startup and, with the
+    # chart's Recreate strategy, that takes every pushkin (mobile APNs/FCM included) down with it.
+    APNS_P8_KEY                   = "" # content of AuthKey_G73NBYKQL3.p8
+    FIREBASE_SERVICE_ACCOUNT_JSON = "" # content of ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
+    LITE_VAPID_PRIVATE_KEY        = "" # Portal Lite's VAPID private key PEM, "-----BEGIN ... KEY-----" lines included (webpush app ixo-portal-lite.vercel.app)
   }
   argo_namespace   = module.argocd.argo_namespace
   vault_mount_path = local.vault_mount_path
