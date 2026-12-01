@@ -2287,8 +2287,10 @@ module "ixo_sygnal" {
   }
   create_kv = var.environments[terraform.workspace].application_configs["ixo_sygnal"].create_kv
   kv_defaults = {
-    APNS_P8_KEY                   = "" # base64-encoded content of AuthKey_G73NBYKQL3.p8
-    FIREBASE_SERVICE_ACCOUNT_JSON = "" # base64-encoded content of ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
+    # Raw file contents, NOT base64: the chart writes them with stringData (see ixo_sygnal.yml, secretFiles).
+    APNS_P8_KEY                   = "" # content of AuthKey_G73NBYKQL3.p8
+    FIREBASE_SERVICE_ACCOUNT_JSON = "" # content of ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
+    JAMBO_VAPID_PRIVATE_KEY       = "" # JAMBO's VAPID private key PEM, BEGIN/END lines included (webpush app earth.ixo.jambo.web)
   }
   argo_namespace   = module.argocd.argo_namespace
   vault_mount_path = local.vault_mount_path

@@ -26,11 +26,14 @@ ingress:
 #     database: ""
 #     sslmode: require
 # Secret files mounted at /secrets/ in the pod.
-# Values must be base64-encoded content stored in vault.
+# Vault must hold the raw file contents (PEM/JSON text), NOT base64: the chart's secret.yaml writes them with
+# stringData, so what is in Vault is exactly what Sygnal reads from disk. A file Sygnal can't read stops it at
+# startup, and with the chart's Recreate strategy that takes every app below down, mobile push included.
 # Requires helm chart support for secretFiles + extraVolumes/extraVolumeMounts.
 secretFiles:
   AuthKey_G73NBYKQL3.p8: "<path:${vault_mount}/data/ixo-sygnal#APNS_P8_KEY>"
   ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json: "<path:${vault_mount}/data/ixo-sygnal#FIREBASE_SERVICE_ACCOUNT_JSON>"
+  jambo-vapid.pem: "<path:${vault_mount}/data/ixo-sygnal#JAMBO_VAPID_PRIVATE_KEY>"
 extraVolumes:
   - name: secrets
     secret:
@@ -79,6 +82,20 @@ apps:
     project_id: ixomobile-6a4b0
     service_account_file: /secrets/ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
     send_badge_counts: false
+  # JAMBO's web push (the yoma PWA, ixofoundation/jambo): support DM notifications in browsers and installed
+  # apps, for every network. The app id is the one JAMBO registers its Matrix pushers with (PUSH_APP_ID in
+  # lib/pwa/push/push.ts). The VAPID private key is jambo-vapid.pem above; its public half is
+  # NEXT_PUBLIC_PUSH_VAPID_KEY in JAMBO's deployments. Endpoints: Chrome/Android (FCM), Safari/iPhone (Apple),
+  # Firefox (Mozilla), Edge (Windows).
+  earth.ixo.jambo.web:
+    type: webpush
+    vapid_private_key: /secrets/jambo-vapid.pem
+    vapid_contact_email: ixo@ixo.world
+    allowed_endpoints:
+      - "fcm.googleapis.com"
+      - "*.push.apple.com"
+      - "updates.push.services.mozilla.com"
+      - "*.notify.windows.com"
 resources:
   requests:
     memory: 128Mi
