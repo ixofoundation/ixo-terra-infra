@@ -2293,6 +2293,7 @@ module "ixo_sygnal" {
     APNS_P8_KEY                   = "" # content of AuthKey_G73NBYKQL3.p8
     FIREBASE_SERVICE_ACCOUNT_JSON = "" # content of ixomobile-6a4b0-firebase-adminsdk-551h8-090e05f791.json
     LITE_VAPID_PRIVATE_KEY        = "" # Portal Lite's VAPID private key PEM, "-----BEGIN ... KEY-----" lines included (webpush app ixo-portal-lite.vercel.app)
+    JAMBO_VAPID_PRIVATE_KEY       = "" # JAMBO's VAPID private key PEM, BEGIN/END lines included (webpush app earth.ixo.jambo.web)
   }
   argo_namespace   = module.argocd.argo_namespace
   vault_mount_path = local.vault_mount_path
