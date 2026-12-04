@@ -125,9 +125,10 @@ environments = {
       on_demand_count          = 1
       on_demand_instance_types = ["t3a.xlarge"]
     }
-    # 1 adds 2 db_lt node groups.
+    # 1 adds 2 db_lt node groups. 0 since the mainnet db node groups were deleted
+    # on 2026-12-02; set back to 1 to recreate them.
     aws_db_node_group = {
-      per_az         = 1
+      per_az         = 0
       instance_types = ["t3a.large"]
     }
     aws_eks_authentication_mode = "API_AND_CONFIG_MAP"
