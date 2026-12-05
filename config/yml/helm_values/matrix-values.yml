@@ -285,6 +285,19 @@ ingress:
     kubernetes.io/ingress.class: nginx
     cert-manager.io/cluster-issuer: letsencrypt-staging
     acme.cert-manager.io/http01-edit-in-place: "true"
+    # Compress Synapse JSON for clients that ask (Accept-Encoding: gzip) and let browsers cache
+    # CORS preflights for 2 h. See docs/matrix-ingress-compression.md (tests, rollback).
+    # This annotation REPLACES the controller ConfigMap server-snippets for these two hosts
+    # (F5 NIC annotations.go); today those are only $host redirects for other hosts, so nothing
+    # is lost. Keep it valid: a broken snippet blocks every ingress reload on the controller.
+    nginx.org/server-snippets: |
+      gzip on;
+      gzip_types application/json;
+      gzip_min_length 1024;
+      gzip_comp_level 5;
+      gzip_proxied any;
+      gzip_vary on;
+      add_header Access-Control-Max-Age 7200 always;
   #  kubernetes.io/tls-acme: "true"
 
   ## Hosts to add to the ingress configuration for handling Client-to-Server
