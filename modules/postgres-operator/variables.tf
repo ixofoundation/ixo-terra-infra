@@ -18,6 +18,8 @@ variable "clusters" {
       enable_pg_cron         = optional(bool, false)
       pg_cron_database       = optional(string, "postgres")
       enable_pgbouncer       = optional(bool, false)
+      # Tailscale names on the -ha Service; off once the indirection Service carries them.
+      tailscale_expose = optional(bool, true)
       # Switches the cluster from the pgmonitor exporter to the OpenTelemetry collector.
       # Mandatory before moving to Postgres 18. Also replaces the promtail sidecar, so
       # metrics AND logs cut over together. Requires the OpenTelemetryMetrics and

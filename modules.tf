@@ -42,7 +42,7 @@ module "cloudflare_workers_db_tunnel" {
   name                  = "workers"
   pg_cname              = terraform.workspace == "mainnet" ? "workers-pg" : "workers-pg-${coalesce(local.env.network_name, local.global_resource_name)}"
   namespace             = "workers-db-tunnel"
-  postgres_service_host = "${var.pg_ixo.pg_cluster_name}-pgbouncer.${kubernetes_namespace_v1.ixo-postgres.metadata[0].name}.svc.cluster.local"
+  postgres_service_host = local.pg_ixo_pool_host
   # testnet: extra token added outside Terraform.
   additional_service_token_ids = lookup({
     testnet = ["0c921883-c64c-43e3-8a3d-8d580c0627c5"]
@@ -107,6 +107,24 @@ module "rds_postgres" {
   max_allocated_storage = local.env.aws_rds.max_allocated_storage
   backup_retention_days = local.env.aws_rds.backup_retention_days
   force_ssl             = local.env.aws_rds.force_ssl
+  event_notifications   = local.rds_move.rds_monitoring
+  event_email           = local.rds_move.events_email
+}
+
+resource "kubernetes_service_v1" "pg_indirection" {
+  for_each = local.pg_indirection
+  metadata {
+    name      = each.key
+    namespace = each.value.namespace
+    annotations = each.value.tailnet == "" ? null : {
+      "tailscale.com/expose"   = "true"
+      "tailscale.com/hostname" = each.value.tailnet
+    }
+  }
+  spec {
+    type          = "ExternalName"
+    external_name = each.value.target
+  }
 }
 
 module "kubernetes_cluster" {
@@ -148,7 +166,7 @@ module "kubernetes_cluster" {
     on_demand_node_instance_types = local.env.aws_node_groups != null ? local.env.aws_node_groups.on_demand_instance_types : ["t3a.xlarge"]
     per_az_node_groups            = local.env.aws_node_groups != null ? local.env.aws_node_groups.per_az : null
     lt_node_groups                = local.env.aws_node_groups != null ? local.env.aws_node_groups.lt_groups : true
-    db_nodes_per_az               = local.env.aws_db_node_group != null ? local.env.aws_db_node_group.per_az : 0
+    db_nodes_per_az               = local.env.aws_db_node_group != null && !(local.rds_move.db_nodes_removed && local.rds_move.pgo_removed) ? local.env.aws_db_node_group.per_az : 0
     db_node_instance_types        = local.env.aws_db_node_group != null ? local.env.aws_db_node_group.instance_types : ["t3a.large"]
   }
 }
@@ -270,7 +288,7 @@ module "ingress_nginx" {
 
 module "postgres_operator_crunchydata" {
   depends_on = [module.argocd]
-  count      = var.environments[terraform.workspace].application_configs["postgres_operator_crunchydata"].enabled ? 1 : 0
+  count      = var.environments[terraform.workspace].application_configs["postgres_operator_crunchydata"].enabled && !local.rds_move.pgo_operator_removed ? 1 : 0
   source     = "./modules/argocd_application"
   application = { # We use a fork of the main Operator helm chart to enable feature gates.
     name       = "postgres-operator"
@@ -365,6 +383,8 @@ module "prometheus_stack" {
       # Grafana SQLite pool size; see the [database] block in prometheus.yml.
       grafana_max_open_conn = local.env.grafana_max_open_conn
       grafana_admin_secret  = local.env.grafana_admin_secret ? kubernetes_secret_v1.grafana_admin[0].metadata[0].name : ""
+      rds_monitoring        = local.env.aws_rds != null && local.rds_move.rds_monitoring
+      pgo_alerts            = local.rds_move.pgo_alerts && !local.rds_move.pgo_removed
     })
   }
   argo_namespace   = module.argocd.argo_namespace
@@ -619,11 +639,13 @@ module "backup_storage" {
       namespace        = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
       service_accounts = [for s in ["instance", "pgbackrest", "repohost"] : "${var.pg_ixo.pg_cluster_name}-${s}"]
       prefix           = "pgbackrest/${var.pg_ixo.pg_cluster_name}"
+      expiration_date  = local.pgo_backup_expiry
     }
     synapse = {
       namespace        = kubernetes_namespace_v1.matrix.metadata[0].name
       service_accounts = [for s in ["instance", "pgbackrest", "repohost"] : "${var.pg_matrix.pg_cluster_name}-${s}"]
       prefix           = "pgbackrest/${var.pg_matrix.pg_cluster_name}"
+      expiration_date  = local.pgo_backup_expiry
     }
     vault = {
       namespace        = kubernetes_namespace_v1.vault.metadata[0].name
@@ -686,6 +708,52 @@ module "prometheus_blackbox_exporter" {
   vault_mount_path = local.vault_mount_path
 }
 
+# Login role postgres_exporter (pg_monitor) on RDS; its password from Vault ixo_core/postgres-exporter.
+resource "kubectl_manifest" "postgres_exporter_rds" {
+  count = local.env.aws_rds != null && local.rds_move.rds_monitoring ? 1 : 0
+
+  yaml_body = <<-YAML
+    apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: postgres-exporter-rds
+      namespace: ${kubernetes_namespace_v1.prometheus_stack.metadata[0].name}
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        kind: ClusterSecretStore
+        name: vault
+      target:
+        name: postgres-exporter-rds
+      data:
+        - secretKey: password
+          remoteRef:
+            key: postgres-exporter
+            property: PASSWORD
+  YAML
+}
+
+module "prometheus_postgres_exporter" {
+  count  = local.env.aws_rds != null && local.rds_move.rds_monitoring ? 1 : 0
+  source = "./modules/argocd_application"
+  application = {
+    name      = "prometheus-postgres-exporter"
+    namespace = kubernetes_namespace_v1.prometheus_stack.metadata[0].name
+    helm = {
+      isOci    = false
+      chart    = "prometheus-postgres-exporter"
+      revision = lookup(var.versions, "prometheus-postgres-exporter", "8.3.0")
+    }
+    repository = "https://prometheus-community.github.io/helm-charts"
+    values_override = templatefile("${local.helm_values_config_path}/prometheus-postgres-exporter.yml", {
+      host            = module.rds_postgres[0].endpoint
+      password_secret = kubectl_manifest.postgres_exporter_rds[0].name
+    })
+  }
+  argo_namespace   = module.argocd.argo_namespace
+  vault_mount_path = local.vault_mount_path
+}
+
 module "tailscale" {
   depends_on = [module.argocd]
   count      = var.environments[terraform.workspace].application_configs["tailscale"].enabled ? 1 : 0
@@ -729,9 +797,9 @@ module "matrix" {
     repository = "https://ananace.gitlab.io/charts"
     values_override = templatefile("${local.helm_values_config_path}/matrix-values.yml",
       {
-        pg_host                 = "${var.pg_matrix.pg_cluster_name}-primary.matrix-synapse.svc.cluster.local"
+        pg_host                 = local.pg_matrix_host
         pg_username             = "synapse"
-        pg_cluster_name         = var.pg_matrix.pg_cluster_name
+        pg_password_secret      = local.pg_secrets_vault ? one(kubectl_manifest.matrix_synapse_db[*].name) : "${var.pg_matrix.pg_cluster_name}-pguser-synapse"
         host                    = local.dns_for_environment[terraform.workspace]["matrix"]
         kv_mount                = var.vault_core_mount
         app_name                = "matrix"
@@ -775,6 +843,30 @@ resource "kubectl_manifest" "matrix_synapse_secrets" {
           remoteRef:
             key: matrix
             property: REGISTRATION_SHARED_SECRET
+  YAML
+}
+
+resource "kubectl_manifest" "matrix_synapse_db" {
+  count = var.environments[terraform.workspace].application_configs["matrix"].enabled && local.pg_users_vault ? 1 : 0
+
+  yaml_body = <<-YAML
+    apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: matrix-synapse-db
+      namespace: ${kubernetes_namespace_v1.matrix.metadata[0].name}
+    spec:
+      refreshInterval: 1h
+      secretStoreRef:
+        kind: ClusterSecretStore
+        name: vault
+      target:
+        name: matrix-synapse-db
+      data:
+        - secretKey: password
+          remoteRef:
+            key: postgres-users
+            property: synapse
   YAML
 }
 
@@ -1129,8 +1221,45 @@ module "oracles_cert_sync" {
   cloudflare_zone_id   = var.cloudflare_oracles_zone_id
 }
 
+# DB user passwords, copied once from the PGO pguser Secrets; the RDS roles carry the same passwords.
+# Vault is the source from then on, so the copy is never rewritten.
+resource "vault_kv_secret_v2" "pg_users" {
+  count = local.pg_users_vault ? 1 : 0
+  lifecycle {
+    ignore_changes  = [data_json, cas, delete_all_versions, disable_read]
+    prevent_destroy = true
+    # On create this is the planned seed; afterwards the stored one, which ignore_changes keeps.
+    postcondition {
+      condition     = nonsensitive(length(jsondecode(self.data_json))) > 0
+      error_message = "ixo_core/postgres-users would be seeded empty: no PGO passwords to copy."
+    }
+  }
+  mount     = local.vault_mount_path
+  name      = "postgres-users"
+  data_json = jsonencode(try(module.postgres-operator[0].database_password, {}))
+  custom_metadata {
+    max_versions = 5
+  }
+}
+
+data "vault_kv_secret_v2" "pg_users" {
+  count      = local.pg_users_vault ? 1 : 0
+  depends_on = [vault_kv_secret_v2.pg_users]
+  mount      = local.vault_mount_path
+  name       = "postgres-users"
+  lifecycle {
+    postcondition {
+      condition = alltrue([
+        for u in concat(local.pg_users_usernames, var.environments[terraform.workspace].application_configs["matrix"].enabled ? local.matrix_pg_users_usernames : []) :
+        contains(nonsensitive(keys(self.data)), u)
+      ])
+      error_message = "ixo_core/postgres-users is missing a user from pg_ixo / pg_matrix."
+    }
+  }
+}
+
 module "postgres-operator" { # Sets up Cluster Instances
-  count        = var.environments[terraform.workspace].application_configs["postgres_operator_crunchydata"].enabled ? 1 : 0
+  count        = var.environments[terraform.workspace].application_configs["postgres_operator_crunchydata"].enabled && !local.rds_move.pgo_removed ? 1 : 0
   depends_on   = [module.argocd, module.postgres_operator_crunchydata]
   source       = "./modules/postgres-operator"
   network_name = local.network_name
@@ -1166,6 +1295,7 @@ module "postgres-operator" { # Sets up Cluster Instances
         pgmonitoring_image_tag = var.pg_matrix.pgmonitoring_image_tag
         initSql                = file("${path.root}/config/sql/matrix-init.sql")
         enable_pgbouncer       = false # Synapse manages its own connection pooling
+        tailscale_expose       = !local.pg_tailnet_rds
         enable_otel            = local.pg_enable_otel
         retention_full         = local.pg_retention_full_matrix
         retention_type         = "count"
@@ -1214,6 +1344,7 @@ module "postgres-operator" { # Sets up Cluster Instances
         enable_pg_cron         = true
         pg_cron_database       = "firecrawl"
         enable_pgbouncer       = true
+        tailscale_expose       = !local.pg_tailnet_rds
         enable_otel            = local.pg_enable_otel
         # Only this cluster: the matrix cluster runs a single instance and has no standby.
         enable_sync_replication = local.pg_enable_sync_replication
@@ -1240,7 +1371,7 @@ module "postgres-operator" { # Sets up Cluster Instances
 # IRSA role on the PGO-created pgBackRest ServiceAccounts. Running pods only pick it up on restart.
 # No depends_on module.postgres-operator: the SAs must be annotated before the repo swap is applied.
 resource "kubernetes_annotations" "pgbackrest_irsa" {
-  for_each = local.backup_to_s3 ? merge([
+  for_each = local.backup_to_s3 && !local.rds_move.pgo_removed ? merge([
     for key, c in {
       ixo-postgres = { name = var.pg_ixo.pg_cluster_name, namespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name }
       synapse      = { name = var.pg_matrix.pg_cluster_name, namespace = kubernetes_namespace_v1.matrix.metadata[0].name }

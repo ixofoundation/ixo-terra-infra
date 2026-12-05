@@ -1,0 +1,25 @@
+config:
+  datasource:
+    host: ${host}
+    user: postgres_exporter
+    passwordSecret:
+      name: ${password_secret}
+      key: password
+    port: "5432"
+    database: postgres
+    sslmode: require
+# lib/pq has no keepalive or tcp_user_timeout setting, and the exporter's cached connection
+# hangs on a failed-over primary until the ~15 min retransmit limit; /metrics hangs with it.
+livenessProbe:
+  httpGet:
+    path: /metrics
+    port: http
+  periodSeconds: 30
+  timeoutSeconds: 15
+  failureThreshold: 4
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

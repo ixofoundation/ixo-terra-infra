@@ -30,7 +30,7 @@ env:
   - name: "POSTGRES_DB"
     value: "${pgUsername}"
   - name: "POSTGRES_HOST"
-    value: "${pgCluster}-primary.${pgNamespace}.svc.cluster.local"
+    value: "${pgHost}"
   - name: "POSTGRES_PORT"
     value: "5432"
   - name: "DATABASE_USE_SSL"

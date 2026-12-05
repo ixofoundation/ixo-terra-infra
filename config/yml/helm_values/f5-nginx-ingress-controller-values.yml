@@ -67,9 +67,9 @@ controller:
   resources:
     requests:
       cpu: 100m
-      memory: 200Mi
+      memory: 256Mi
     limits:
-      memory: 350Mi
+      memory: 768Mi
 
   # ---- Snippets required for http-snippets / server-snippets ----
   enableSnippets: true

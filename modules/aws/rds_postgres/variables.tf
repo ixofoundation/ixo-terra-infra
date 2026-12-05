@@ -55,3 +55,15 @@ variable "force_ssl" {
   type        = bool
   default     = true
 }
+
+variable "event_notifications" {
+  description = "RDS event subscription to an SNS topic"
+  type        = bool
+  default     = false
+}
+
+variable "event_email" {
+  description = "Email address subscribed to the RDS event topic; empty = no subscription"
+  type        = string
+  default     = ""
+}

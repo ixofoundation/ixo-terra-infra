@@ -30,7 +30,7 @@ env:
     value: "<path:${vault_mount}/data/ixo-deeplink-server#AUTHORIZATION>"
 %{ endif ~}
   - name: "DATABASE_URL"
-    value: "postgresql://${pgUsername}:${pgPassword}@${pgCluster}-primary.${pgNamespace}.svc.cluster.local/${pgUsername}"
+    value: "postgresql://${pgUsername}:${pgPassword}@${pgHost}/${pgUsername}"
 %{ if !eso_enabled ~}
   - name: "BASE_URL"
     value: "<path:${vault_mount}/data/ixo-deeplink-server#BASE_URL>"

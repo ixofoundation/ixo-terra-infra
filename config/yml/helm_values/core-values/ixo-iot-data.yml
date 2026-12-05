@@ -32,7 +32,7 @@ env:
   - name: "DATABASE_USE_SSL"
     value: "1"
   - name: "DATABASE_URL"
-    value: "postgresql://${pgUsername}:${pgPassword}@${pgCluster}-primary.${pgNamespace}.svc.cluster.local/${pgUsername}"
+    value: "postgresql://${pgUsername}:${pgPassword}@${pgHost}/${pgUsername}"
 service:
   port: 3000
 resources:

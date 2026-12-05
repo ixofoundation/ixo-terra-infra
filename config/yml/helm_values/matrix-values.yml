@@ -189,10 +189,18 @@ externalPostgresql:
   username: ${pg_username}
 
 ## The name of an existing secret with postgresql credentials
-  existingSecret: ${pg_cluster_name}-pguser-${pg_username}
+  existingSecret: ${pg_password_secret}
 
 ## Password key to be retrieved from existing secret
   existingSecretPasswordKey: password
+
+  # After an RDS failover the old primary IP stops answering without a RST; without these,
+  # pooled sockets hang until the kernel retransmit limit (~15 min).
+  extraArgs:
+    keepalives_idle: 10
+    keepalives_interval: 5
+    keepalives_count: 3
+    tcp_user_timeout: 30000
 
 #  database: synapse
 # sslmode: prefer

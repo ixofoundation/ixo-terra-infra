@@ -81,6 +81,11 @@ resource "aws_db_parameter_group" "main" {
     name  = "rds.force_ssl"
     value = var.force_ssl ? "1" : "0"
   }
+
+  parameter {
+    name  = "log_statement"
+    value = "ddl"
+  }
 }
 
 resource "aws_db_instance" "main" {
@@ -121,4 +126,51 @@ resource "aws_db_instance" "main" {
   performance_insights_kms_key_id       = aws_kms_key.rds.arn
 
   tags = merge(local.tags, { Name = local.identifier })
+}
+
+# Event categories that need a human: failover, failure, storage, maintenance and restarts.
+resource "aws_sns_topic" "events" {
+  count = var.event_notifications ? 1 : 0
+  name  = "${local.identifier}-events"
+  tags  = local.tags
+}
+
+data "aws_caller_identity" "current" {
+  count = var.event_notifications ? 1 : 0
+}
+
+resource "aws_sns_topic_policy" "events" {
+  count = var.event_notifications ? 1 : 0
+  arn   = aws_sns_topic.events[0].arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "RdsEvents"
+      Effect    = "Allow"
+      Principal = { Service = "events.rds.amazonaws.com" }
+      Action    = "sns:Publish"
+      Resource  = aws_sns_topic.events[0].arn
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current[0].account_id } }
+    }]
+  })
+}
+
+resource "aws_db_event_subscription" "main" {
+  count            = var.event_notifications ? 1 : 0
+  name             = "${local.identifier}-events"
+  sns_topic        = aws_sns_topic.events[0].arn
+  source_type      = "db-instance"
+  source_ids       = [aws_db_instance.main.identifier]
+  event_categories = ["availability", "failover", "failure", "low storage", "maintenance", "recovery"]
+  tags             = local.tags
+
+  depends_on = [aws_sns_topic_policy.events]
+}
+
+# Stays PendingConfirmation until the recipient clicks the link in the first email.
+resource "aws_sns_topic_subscription" "email" {
+  count     = var.event_notifications && var.event_email != "" ? 1 : 0
+  topic_arn = aws_sns_topic.events[0].arn
+  protocol  = "email"
+  endpoint  = var.event_email
 }

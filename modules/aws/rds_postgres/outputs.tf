@@ -17,3 +17,7 @@ output "master_user_secret_arn" {
 output "security_group_id" {
   value = aws_security_group.rds.id
 }
+
+output "events_topic_arn" {
+  value = one(aws_sns_topic.events[*].arn)
+}

@@ -373,6 +373,69 @@ locals {
     )
   }
 
+  # Move to RDS (aws_rds), per workspace. ixo_target / synapse_target: where the indirection
+  # Services point, "pgo" or "rds"; flipping one is the cutover. use_indirection: apps connect
+  # through those Services instead of the PGO ones. rds_monitoring: postgres-exporter on RDS,
+  # its alert rules and RDS event notifications, emailed to events_email when set. tailnet_db:
+  # which side carries the Tailscale names <cluster>-db-<network>, the PGO -ha Services or the
+  # -rw indirection Services; drop them from PGO first, so the names come back without a suffix.
+  # pg_users_vault: app DB passwords copied once from PGO into Vault ixo_core/postgres-users, plus the Synapse
+  # ExternalSecret on them. pg_secrets: where apps read DB passwords, "pgo" (pguser Secrets) or "vault" (needs
+  # pg_users_vault); back to "pgo" is the rollback while PGO runs. pgo_removed: drops the PGO clusters, only once
+  # pg_secrets = "vault". pgo_operator_removed: drops the operator, in a later apply than the clusters, whose
+  # finalizer needs it running. pgo_alerts: the Crunchy scrape jobs and alert rules in prometheus.yml; off before
+  # the PGO pods go, so their teardown alerts nothing, and always off once pgo_removed. db_nodes_removed: drops the
+  # db_lt node groups (taint ixo.world/pool=db), which only the PGO instances and repo host used; needs pgo_removed.
+  rds_move = merge(
+    { ixo_target = "pgo", synapse_target = "pgo", use_indirection = false, rds_monitoring = false, events_email = "", tailnet_db = "pgo", pg_users_vault = false, pg_secrets = "pgo", pgo_removed = false, pgo_operator_removed = false, pgo_alerts = true, db_nodes_removed = false },
+    lookup({
+      devnet  = { use_indirection = true, ixo_target = "rds", synapse_target = "rds", rds_monitoring = true, events_email = "luke.petzer@ixo.earth", tailnet_db = "rds", pg_users_vault = true, pg_secrets = "vault", pgo_alerts = false, pgo_removed = true, pgo_operator_removed = true, db_nodes_removed = true }
+      testnet = { use_indirection = true, synapse_target = "rds", ixo_target = "rds", rds_monitoring = true, events_email = "luke.petzer@ixo.earth", tailnet_db = "rds", pgo_alerts = false, pg_users_vault = true, pg_secrets = "vault", pgo_removed = true, pgo_operator_removed = true, db_nodes_removed = true }
+      mainnet = { use_indirection = true, synapse_target = "rds", ixo_target = "rds", rds_monitoring = true, events_email = "luke.petzer@ixo.earth", tailnet_db = "rds", pgo_alerts = false, pg_users_vault = true, pg_secrets = "vault", pgo_removed = true, pgo_operator_removed = true, db_nodes_removed = true }
+    }, terraform.workspace, {})
+  )
+  # Date the S3 lifecycle expires the last PGO pgBackRest backups (writers ixo-postgres, synapse); null keeps them.
+  # Ignored until pgo_removed, so a date can't expire the backups PGO still writes.
+  pgo_backup_expiry = local.rds_move.pgo_removed ? lookup({ devnet = "2027-02-28T00:00:00Z" }, terraform.workspace, null) : null
+
+  pg_ixo_namespace    = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+  pg_matrix_namespace = kubernetes_namespace_v1.matrix.metadata[0].name
+  pg_ixo_pgo_host     = "${var.pg_ixo.pg_cluster_name}-primary.${local.pg_ixo_namespace}.svc.cluster.local"
+  pg_ixo_pgo_pool     = "${var.pg_ixo.pg_cluster_name}-pgbouncer.${local.pg_ixo_namespace}.svc.cluster.local"
+  pg_matrix_pgo_host  = "${var.pg_matrix.pg_cluster_name}-primary.${local.pg_matrix_namespace}.svc.cluster.local"
+
+  # ExternalName Services apps use instead of the PGO Services. PGO owns its Services and is kept
+  # (shut down) for rollback, so they cannot be re-pointed themselves. RDS has no pooler.
+  pg_tailnet_rds = local.env.aws_rds != null && local.rds_move.tailnet_db == "rds"
+  pg_indirection = local.env.aws_rds == null ? {} : {
+    "${var.pg_ixo.pg_cluster_name}-rw" = {
+      namespace = local.pg_ixo_namespace
+      target    = local.rds_move.ixo_target == "rds" ? module.rds_postgres[0].endpoint : local.pg_ixo_pgo_host
+      tailnet   = local.pg_tailnet_rds ? "${var.pg_ixo.pg_cluster_name}-db-${local.network_name}" : ""
+    }
+    "${var.pg_ixo.pg_cluster_name}-pool" = {
+      namespace = local.pg_ixo_namespace
+      target    = local.rds_move.ixo_target == "rds" ? module.rds_postgres[0].endpoint : local.pg_ixo_pgo_pool
+      tailnet   = ""
+    }
+    "${var.pg_matrix.pg_cluster_name}-rw" = {
+      namespace = local.pg_matrix_namespace
+      target    = local.rds_move.synapse_target == "rds" ? module.rds_postgres[0].endpoint : local.pg_matrix_pgo_host
+      tailnet   = local.pg_tailnet_rds ? "${var.pg_matrix.pg_cluster_name}-db-${local.network_name}" : ""
+    }
+  }
+
+  # Hosts apps connect to. The indirection Services must exist before use_indirection is set;
+  # without aws_rds they are never created, so the flag is ignored there.
+  pg_use_indirection = local.env.aws_rds != null && local.rds_move.use_indirection
+  pg_ixo_host        = local.pg_use_indirection ? "${var.pg_ixo.pg_cluster_name}-rw.${local.pg_ixo_namespace}.svc.cluster.local" : local.pg_ixo_pgo_host
+  pg_ixo_pool_host   = local.pg_use_indirection ? "${var.pg_ixo.pg_cluster_name}-pool.${local.pg_ixo_namespace}.svc.cluster.local" : local.pg_ixo_pgo_pool
+  pg_matrix_host     = local.pg_use_indirection ? "${var.pg_matrix.pg_cluster_name}-rw.${local.pg_matrix_namespace}.svc.cluster.local" : local.pg_matrix_pgo_host
+
+  pg_users_vault   = local.rds_move.pg_users_vault
+  pg_secrets_vault = local.rds_move.pg_secrets == "vault"
+  pg_passwords     = local.pg_secrets_vault ? one(data.vault_kv_secret_v2.pg_users[*].data) : try(module.postgres-operator[0].database_password, {})
+
   pg_users_usernames = [for user in var.pg_ixo.pg_users : user.username]
   pg_users_yaml = yamlencode(
     [

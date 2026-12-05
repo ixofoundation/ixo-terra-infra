@@ -892,6 +892,15 @@ environments = {
         domain    = "ixoearth"
       }
     }
+    aws_rds = {
+      engine_version        = "18.6"
+      instance_class        = "db.t4g.medium"
+      multi_az              = true
+      allocated_storage     = 150
+      max_allocated_storage = 1000
+      backup_retention_days = 14
+      force_ssl             = false
+    }
   }
 }
 

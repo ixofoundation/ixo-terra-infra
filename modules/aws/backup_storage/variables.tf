@@ -25,6 +25,8 @@ variable "oidc_provider_url" {
 
 # One IRSA role per writer, limited to its prefix. expiration_days = null leaves deletes to the
 # writer (pgBackRest expire); noncurrent_days bounds what versioning keeps after a delete.
+# expiration_date (RFC 3339, midnight UTC) expires every current object on that date, for a writer that
+# has stopped; expiration_days would count from each object's creation and drop the oldest at once.
 variable "writers" {
   description = "Backup writers: key => namespace, ServiceAccounts, bucket prefix and lifecycle"
   type = map(object({
@@ -32,6 +34,7 @@ variable "writers" {
     service_accounts = list(string)
     prefix           = string
     expiration_days  = optional(number)
+    expiration_date  = optional(string)
     noncurrent_days  = optional(number, 7)
   }))
 }

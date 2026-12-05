@@ -109,6 +109,16 @@ prometheus:
         memory: 600Mi
       limits:
         memory: 900Mi
+    retentionSize: 16GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: ${storage_class}
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 20Gi
     #https://github.com/CrunchyData/postgres-operator-examples/blob/main/kustomize/monitoring/prometheus/config/prometheus.yml
     additionalScrapeConfigs:
       ${indent(6, additional_scrape_metrics)}
@@ -150,6 +160,19 @@ prometheus:
             target_label: target
           - target_label: __address__
             replacement: prometheus-blackbox-exporter.prometheus-blackbox-exporter:9115
+%{ if rds_monitoring ~}
+      - job_name: postgres-exporter-rds
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [ __meta_kubernetes_service_name, __meta_kubernetes_namespace ]
+            action: keep
+            regex: prometheus-postgres-exporter;prometheus
+          - source_labels: [ __meta_kubernetes_endpoint_port_name ]
+            action: keep
+            regex: http
+%{ endif ~}
+%{ if pgo_alerts ~}
       - job_name: 'crunchy-postgres-exporter'
         kubernetes_sd_configs:
           - role: pod
@@ -161,6 +184,9 @@ prometheus:
                 # drops every pod that does not expose that port.
                 label: postgres-operator.crunchydata.com/cluster
         relabel_configs:
+          - source_labels: [ __meta_kubernetes_pod_phase ]
+            action: drop
+            regex: Failed|Succeeded
           # Keep exporter/collector port and drop all others
           - source_labels: [ __meta_kubernetes_pod_container_port_number ]
             action: keep
@@ -185,6 +211,7 @@ prometheus:
           # Convert postgres-operator.crunchydata.com/role to role
           - source_labels: [ __meta_kubernetes_pod_label_postgres_operator_crunchydata_com_role ]
             target_label: role
+%{ endif ~}
       - job_name: 'loki' # Loki Scrapes
         kubernetes_sd_configs:
           - role: service
@@ -195,6 +222,7 @@ prometheus:
           - source_labels: [__meta_kubernetes_service_port_name]
             action: keep
             regex: http-metrics
+%{ if pgo_alerts ~}
       - job_name: 'crunchy-postgres-exporter-v4'
         kubernetes_sd_configs:
           - role: pod
@@ -203,6 +231,9 @@ prometheus:
                 label: crunchy-postgres-exporter=true
 
         relabel_configs:
+          - source_labels: [ __meta_kubernetes_pod_phase ]
+            action: drop
+            regex: Failed|Succeeded
           # Keep exporter port and drop all others
           - source_labels: [ __meta_kubernetes_pod_container_port_number ]
             action: keep
@@ -227,6 +258,7 @@ prometheus:
           # Set label for role
           - source_labels: [ __meta_kubernetes_pod_label_role ]
             target_label: role
+%{ endif ~}
       # Synapse main process and workers, for the ixo.synapse rules. Each pod exposes over
       # a thousand series; only the few the rules and their diagnosis need are kept.
       - job_name: 'synapse'
@@ -240,6 +272,9 @@ prometheus:
               - role: pod
                 label: app.kubernetes.io/name=matrix-synapse
         relabel_configs:
+          - source_labels: [ __meta_kubernetes_pod_phase ]
+            action: drop
+            regex: Failed|Succeeded
           # The metrics port (9090) of the main process and each worker; drops the well-known server
           - source_labels: [ __meta_kubernetes_pod_container_port_name ]
             action: keep
@@ -386,6 +421,7 @@ prometheusOperator:
 additionalPrometheusRulesMap:
   ixo-infrastructure-rules:
     groups:
+%{ if pgo_alerts ~}
       # The two metric namespaces are mutually exclusive: the OTel collector publishes
       # pgMonitor's ccp_* series, the retired pgmonitor exporter published postgres_exporter's
       # pg_* series. Rules are selected by the same flag that switches the clusters, so an
@@ -446,7 +482,7 @@ additionalPrometheusRulesMap:
       - name: ixo.postgres
         rules:
           - alert: PostgresInstanceDown
-            expr: pg_up == 0
+            expr: pg_up%{ if rds_monitoring }{job!="postgres-exporter-rds"}%{ endif } == 0
             for: 1m
             labels:
               severity: critical
@@ -457,7 +493,7 @@ additionalPrometheusRulesMap:
           - alert: PostgresConnectionSaturation
             # pg_stat_database_numbackends is per-database; sum to get total per instance
             expr: |
-              sum by (instance, pod, kubernetes_namespace, pg_cluster, role) (pg_stat_database_numbackends)
+              sum by (instance, pod, kubernetes_namespace, pg_cluster, role) (pg_stat_database_numbackends%{ if rds_monitoring }{job!="postgres-exporter-rds"}%{ endif })
               / on (instance, pod, kubernetes_namespace, pg_cluster, role)
               pg_settings_max_connections > 0.80
             for: 5m
@@ -470,7 +506,7 @@ additionalPrometheusRulesMap:
           - alert: PostgresLongRunningTransaction
             # Excludes system databases; fires if any transaction has been open > 5 minutes
             expr: |
-              pg_stat_activity_max_tx_duration{datname!~"template.*|postgres"} > 300
+              pg_stat_activity_max_tx_duration{datname!~"template.*|postgres"%{ if rds_monitoring },job!="postgres-exporter-rds"%{ endif }} > 300
             for: 2m
             labels:
               severity: warning
@@ -487,6 +523,42 @@ additionalPrometheusRulesMap:
               name: PostgresReplicationLag
             annotations:
               summary: "{{ $labels.pod }} ({{ $labels.pg_cluster }}) replica is {{ $value | humanizeDuration }} behind primary"
+%{ endif ~}
+%{ endif ~}
+%{ if rds_monitoring ~}
+      - name: ixo.postgres-rds
+        rules:
+          - alert: PostgresRDSDown
+            expr: |
+              pg_up{job="postgres-exporter-rds"} == 0
+                or up{job="postgres-exporter-rds"} == 0
+                or absent(up{job="postgres-exporter-rds"})
+            for: 2m
+            labels:
+              severity: critical
+              name: PostgresRDSDown
+            annotations:
+              summary: "RDS Postgres is unreachable, or postgres-exporter-rds is down"
+
+          - alert: PostgresRDSConnectionSaturation
+            expr: |
+              sum by (job) (pg_stat_activity_count{job="postgres-exporter-rds",backend_type="client backend"})
+              / on (job) max by (job) (pg_settings_max_connections{job="postgres-exporter-rds"}) > 0.80
+            for: 5m
+            labels:
+              severity: warning
+              name: PostgresRDSConnectionSaturation
+            annotations:
+              summary: "RDS Postgres connections at {{ $value | humanizePercentage }}"
+
+          - alert: PostgresRDSLongRunningTransaction
+            expr: max by (job, datname) (pg_stat_activity_max_tx_duration{job="postgres-exporter-rds",backend_type="client backend"}) > 300
+            for: 2m
+            labels:
+              severity: warning
+              name: PostgresRDSLongRunningTransaction
+            annotations:
+              summary: "RDS database {{ $labels.datname }} has a transaction open for {{ $value | humanizeDuration }}"
 %{ endif ~}
 
       - name: ixo.node

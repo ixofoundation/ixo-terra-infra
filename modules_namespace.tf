@@ -16,9 +16,24 @@ resource "kubernetes_namespace_v1" "redis" {
   }
 }
 
+# Order guards for the PGO removal; every PGO target pulls this namespace in.
 resource "kubernetes_namespace_v1" "postgres_operator" {
   metadata {
     name = "postgres-operator"
+  }
+  lifecycle {
+    precondition {
+      condition     = !local.pg_secrets_vault || local.pg_users_vault
+      error_message = "rds_move.pg_secrets = \"vault\" needs pg_users_vault = true."
+    }
+    precondition {
+      condition     = !local.rds_move.pgo_removed || local.pg_secrets_vault
+      error_message = "rds_move.pgo_removed needs pg_secrets = \"vault\" applied first; the apps still read PGO passwords."
+    }
+    precondition {
+      condition     = !local.rds_move.pgo_operator_removed || local.rds_move.pgo_removed
+      error_message = "rds_move.pgo_operator_removed needs pgo_removed, applied in an earlier run."
+    }
   }
 }
 

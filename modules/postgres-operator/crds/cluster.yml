@@ -21,11 +21,13 @@ spec:
     enabled: true
     repoName: ${standby_repo}
 %{ endif ~}
+%{ if tailscale_expose ~}
   service:
     metadata:
       annotations:
         tailscale.com/hostname: "${pg_cluster_name}-db-${environment}"
         tailscale.com/expose: "true"
+%{ endif ~}
 %{ if enable_otel ~}
   # OpenTelemetry collector sidecar, replacing the pgmonitor exporter. Required for
   # Postgres 18 and above, which the exporter does not support. Metrics remain on

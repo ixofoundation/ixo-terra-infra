@@ -103,6 +103,7 @@ resource "kubectl_manifest" "cluster" {
       enable_pg_cron              = each.value.enable_pg_cron != null ? each.value.enable_pg_cron : false
       pg_cron_database            = each.value.pg_cron_database != null ? each.value.pg_cron_database : "postgres"
       enable_pgbouncer            = each.value.enable_pgbouncer != null ? each.value.enable_pgbouncer : false
+      tailscale_expose            = each.value.tailscale_expose != null ? each.value.tailscale_expose : true
       enable_sync_replication     = each.value.enable_sync_replication != null ? each.value.enable_sync_replication : false
       enable_otel                 = each.value.enable_otel != null ? each.value.enable_otel : false
       pgbackrest_metrics_interval = each.value.pgbackrest_metrics_interval != null ? each.value.pgbackrest_metrics_interval : "300s"

@@ -8,7 +8,7 @@ output "ixo_aws_iam_login_passwords" {
 }
 
 output "ixo_postgres_user_passwords" {
-  value     = module.postgres-operator[0].database_password
+  value     = local.pg_passwords
   sensitive = true
 }
 

@@ -56,6 +56,12 @@ path "*" {
   capabilities = ["create", "update", "patch", "read", "list", "delete"]
 }
 
+# Same as "*". Without it config_editor.hcl's list-only ixo_core/metadata/* outranks "*"
+# for members of both groups (kv metadata get/put, UI version history).
+path "ixo_core/metadata/*" {
+  capabilities = ["create", "update", "patch", "read", "list", "delete"]
+}
+
 # List, create, update, and delete key/value secrets
 path "secret/*"
 {

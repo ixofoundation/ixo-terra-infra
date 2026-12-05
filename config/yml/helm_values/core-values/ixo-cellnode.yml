@@ -37,7 +37,7 @@ env:
     value: "<path:${vault_mount}/data/ixo-cellnode#FILEBASE_BUCKET>"
 %{ endif ~}
   - name: "DATABASE_URL"
-    value: "postgresql://${pgUsername}:${pgPassword}@${pgCluster}-primary.${pgNamespace}.svc.cluster.local/${pgUsername}"
+    value: "postgresql://${pgUsername}:${pgPassword}@${pgHost}/${pgUsername}"
   - name: "MIGRATE_DB_PROGRAMATICALLY"
     value: "0"
   - name: "DATABASE_USE_SSL"

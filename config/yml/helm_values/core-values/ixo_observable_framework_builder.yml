@@ -33,7 +33,7 @@ env:
     value: "<path:${vault_mount}/data/ixo-observable-framework-builder#API_KEY>"
 %{ endif ~}
   - name: "DATABASE_URL"
-    value: "postgresql://${pgUsername}:${pgPassword}@${pgCluster}-primary.${pgNamespace}.svc.cluster.local/${pgUsername}"
+    value: "postgresql://${pgUsername}:${pgPassword}@${pgHost}/${pgUsername}"
   - name: "DATABASE_USE_SSL"
     value: "1"
   - name: "MIGRATE_DB_PROGRAMATICALLY"

@@ -71,6 +71,15 @@ environments = {
   # testnet in the ixo-test member account (536202635008). Run plans and applies
   # ONLY through ~/Documents/ixo-devops/scripts/testnet.sh.
   testnet = {
+    aws_rds = {
+      engine_version        = "18.6"
+      instance_class        = "db.t4g.medium"
+      multi_az              = false
+      allocated_storage     = 100
+      max_allocated_storage = 300
+      backup_retention_days = 14
+      force_ssl             = false
+    }
     # Keeps the GCS bucket and KMS key ring names.
     global_resource_name = "testnet_test"
     # Tailscale operator hostname only (a MagicDNS name in use); remove to rename the device.

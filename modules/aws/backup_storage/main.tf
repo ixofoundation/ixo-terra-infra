@@ -71,10 +71,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
       filter {
         prefix = "${rule.value.prefix}/"
       }
-      # Without a day count, only clean up delete markers left after noncurrent expiry.
+      # Without a day count or date, only clean up delete markers left after noncurrent expiry.
       expiration {
         days                         = rule.value.expiration_days
-        expired_object_delete_marker = rule.value.expiration_days == null ? true : null
+        date                         = rule.value.expiration_date
+        expired_object_delete_marker = rule.value.expiration_days == null && rule.value.expiration_date == null ? true : null
       }
       noncurrent_version_expiration {
         noncurrent_days = rule.value.noncurrent_days

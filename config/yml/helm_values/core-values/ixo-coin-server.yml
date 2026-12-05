@@ -36,7 +36,7 @@ env:
     value: "<path:${vault_mount}/data/ixo-coin-server#COINGECKO_API_KEY>"
 %{ endif ~}
   - name: "DATABASE_URL"
-    value: "postgresql://${pgUsername}:${pgPassword}@${pgCluster}-primary.${pgNamespace}.svc.cluster.local/${pgUsername}"
+    value: "postgresql://${pgUsername}:${pgPassword}@${pgHost}/${pgUsername}"
 service:
   port: 3000
 resources:

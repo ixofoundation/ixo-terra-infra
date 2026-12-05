@@ -31,9 +31,8 @@ module "ixo_cellnode" {
         vault_mount = local.vault_mount_path
         eso_enabled = var.environments[terraform.workspace].application_configs["ixo_cellnode"].use_eso
         pgUsername  = var.pg_ixo.pg_users[1].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[1].username])
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[1].username])
+        pgHost      = local.pg_ixo_host
       }
     )
   }
@@ -146,7 +145,7 @@ module "ixo_blocksync_core" {
   }
   create_kv = var.environments[terraform.workspace].application_configs["ixo_blocksync_core"].create_kv
   kv_defaults = {
-    "DATABASE_URL" = "postgresql://${var.pg_ixo.pg_users[2].username}:${urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[2].username])}@${var.pg_ixo.pg_cluster_name}-primary.${kubernetes_namespace_v1.ixo-postgres.metadata[0].name}.svc.cluster.local/${var.pg_ixo.pg_users[2].username}"
+    "DATABASE_URL" = "postgresql://${var.pg_ixo.pg_users[2].username}:${urlencode(local.pg_passwords[var.pg_ixo.pg_users[2].username])}@${local.pg_ixo_host}/${var.pg_ixo.pg_users[2].username}"
   }
   argo_namespace   = module.argocd.argo_namespace
   vault_mount_path = local.vault_mount_path
@@ -200,13 +199,13 @@ module "ixo_blocksync" {
         pgCluster            = var.pg_ixo.pg_cluster_name
         pgNamespace          = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
         pgUsername_core      = var.pg_ixo.pg_users[2].username
-        pgPassword_core      = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[2].username])
+        pgPassword_core      = urlencode(local.pg_passwords[var.pg_ixo.pg_users[2].username])
       }
     )
   }
   create_kv = var.environments[terraform.workspace].application_configs["ixo_blocksync"].create_kv
   kv_defaults = {
-    "DATABASE_URL" = "postgresql://${var.pg_ixo.pg_users[3].username}:${urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[3].username])}@${var.pg_ixo.pg_cluster_name}-primary.${kubernetes_namespace_v1.ixo-postgres.metadata[0].name}.svc.cluster.local/${var.pg_ixo.pg_users[3].username}"
+    "DATABASE_URL" = "postgresql://${var.pg_ixo.pg_users[3].username}:${urlencode(local.pg_passwords[var.pg_ixo.pg_users[3].username])}@${local.pg_ixo_host}/${var.pg_ixo.pg_users[3].username}"
   }
   argo_namespace   = module.argocd.argo_namespace
   vault_mount_path = local.vault_mount_path
@@ -418,10 +417,9 @@ module "ixo_feegrant_nest" {
         rpc_url     = var.environments[terraform.workspace].rpc_url
         host        = local.dns_for_environment[terraform.workspace]["ixo_feegrant_nest"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[23].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[23].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[23].username])
       }
     )
   }
@@ -448,10 +446,9 @@ module "ixo_payments_nest" {
         rpc_url     = var.environments[terraform.workspace].rpc_url
         host        = local.dns_for_environment[terraform.workspace]["ixo_payments_nest"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[12].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[12].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[12].username])
       }
     )
   }
@@ -543,10 +540,9 @@ module "ixo_deeplink_server" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_deeplink_server"] #"faucet.${terraform.workspace}.${var.environments[terraform.workspace].domain}"
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[4].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[4].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[4].username])
       }
     )
   }
@@ -954,8 +950,9 @@ module "ixo_firecrawl" {
         allowed_ips = try(local.firecrawl_allowed_ips[terraform.workspace], [])
         pgCluster   = var.pg_ixo.pg_cluster_name
         pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[20].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[20].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[20].username])
         redis_host  = "redis-master.redis.svc.cluster.local"
         redis_port  = "6379"
       }
@@ -1084,7 +1081,7 @@ module "ixo_matrix_whatsapp" {
     path       = "charts/${local.chart_tree}/ixoworld/ixo-matrix-whatsapp"
     values_override = templatefile("${local.helm_values_config_path}/core-values/ixo_matrix_whatsapp.yml",
       {
-        postgres_uri  = "postgres://${var.pg_matrix.pg_users[0].username}:${urlencode(module.postgres-operator[0].database_password[var.pg_matrix.pg_users[0].username])}@${var.pg_matrix.pg_cluster_name}-primary.${kubernetes_namespace_v1.matrix.metadata[0].name}.svc.cluster.local/matrix_whatsapp?sslmode=require"
+        postgres_uri  = "postgres://${var.pg_matrix.pg_users[0].username}:${urlencode(local.pg_passwords[var.pg_matrix.pg_users[0].username])}@${local.pg_matrix_host}/matrix_whatsapp?sslmode=require"
         matrix_domain = local.dns_for_environment[terraform.workspace]["matrix"]
         storage_class = local.storage_class_for_environment[terraform.workspace]["ixo_matrix_whatsapp"]
         storage_size  = local.storage_size_for_environment[terraform.workspace]["ixo_matrix_whatsapp"]
@@ -1113,10 +1110,9 @@ module "ixo_faq_assistant" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_faq_assistant"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[7].username
-        pgPassword  = module.postgres-operator[0].database_password[var.pg_ixo.pg_users[7].username]
+        pgPassword  = local.pg_passwords[var.pg_ixo.pg_users[7].username]
       }
     )
   }
@@ -1479,10 +1475,9 @@ module "ixo_trading_bot_server" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_trading_bot_server"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[11].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[11].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[11].username])
         rpc_url     = var.environments[terraform.workspace].rpc_url
       }
     )
@@ -1639,7 +1634,7 @@ module "ixo_subscriptions_oracle" {
         pgCluster   = var.pg_ixo.pg_cluster_name
         pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
         pgUsername  = var.pg_ixo.pg_users[11].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[11].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[11].username])
         rpc_url     = var.environments[terraform.workspace].rpc_url
       }
     )
@@ -1686,10 +1681,9 @@ module "ixo_subscriptions_oracle_bot" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_subscriptions_oracle_bot"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[14].username
-        pgPassword  = module.postgres-operator[0].database_password[var.pg_ixo.pg_users[14].username]
+        pgPassword  = local.pg_passwords[var.pg_ixo.pg_users[14].username]
       }
     )
   }
@@ -1715,10 +1709,9 @@ module "ixo_pathgen_oracle" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_pathgen_oracle"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[16].username
-        pgPassword  = module.postgres-operator[0].database_password[var.pg_ixo.pg_users[16].username]
+        pgPassword  = local.pg_passwords[var.pg_ixo.pg_users[16].username]
         # Empty unless the env sets storage_size: then the chart's shared RWX claim is used as before.
         storage_size  = try(coalesce(local.storage_size_for_environment[terraform.workspace]["ixo_pathgen_oracle"]), "")
         storage_class = coalesce(local.storage_class_for_environment[terraform.workspace]["ixo_pathgen_oracle"], var.storage_classes["standard"])
@@ -1789,10 +1782,9 @@ module "ixo_jokes_oracle" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_jokes_oracle"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[17].username
-        pgPassword  = module.postgres-operator[0].database_password[var.pg_ixo.pg_users[17].username]
+        pgPassword  = local.pg_passwords[var.pg_ixo.pg_users[17].username]
       }
     )
     create_kv        = var.environments[terraform.workspace].application_configs["ixo_jokes_oracle"].create_kv
@@ -1876,10 +1868,9 @@ module "ixo_whizz" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_whizz"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[8].username
-        pgPassword  = module.postgres-operator[0].database_password[var.pg_ixo.pg_users[8].username]
+        pgPassword  = local.pg_passwords[var.pg_ixo.pg_users[8].username]
       }
     )
   }
@@ -1933,10 +1924,9 @@ module "ixo_coin_server" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_coin_server"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[6].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[6].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[6].username])
       }
     )
   }
@@ -2032,10 +2022,9 @@ module "ixo_iot_data" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_iot_data"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[9].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[9].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[9].username])
       }
     )
   }
@@ -2061,10 +2050,9 @@ module "ixo_message_relayer" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_message_relayer"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[13].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[13].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[13].username])
       }
     )
   }
@@ -2093,10 +2081,9 @@ module "ixo_notification_server" {
         environment = terraform.workspace
         host        = local.dns_for_environment[terraform.workspace]["ixo_notification_server"]
         vault_mount = local.vault_mount_path
-        pgCluster   = var.pg_ixo.pg_cluster_name
-        pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost      = local.pg_ixo_host
         pgUsername  = var.pg_ixo.pg_users[10].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[10].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[10].username])
       }
     )
   }
@@ -2203,10 +2190,9 @@ module "ixo_observable_framework_builder" {
         environment   = terraform.workspace
         host          = local.dns_for_environment[terraform.workspace]["ixo_observable_framework_builder"]
         vault_mount   = local.vault_mount_path
-        pgCluster     = var.pg_ixo.pg_cluster_name
-        pgNamespace   = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
+        pgHost        = local.pg_ixo_host
         pgUsername    = var.pg_ixo.pg_users[15].username
-        pgPassword    = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[15].username])
+        pgPassword    = urlencode(local.pg_passwords[var.pg_ixo.pg_users[15].username])
         storage_class = local.storage_class_for_environment[terraform.workspace]["ixo_observable_framework_builder"]
         storage_size  = local.storage_size_for_environment[terraform.workspace]["ixo_observable_framework_builder"]
       }
@@ -2256,7 +2242,7 @@ module "ixo_ussd_supamoto" {
         pgCluster   = var.pg_ixo.pg_cluster_name
         pgNamespace = kubernetes_namespace_v1.ixo-postgres.metadata[0].name
         pgUsername  = var.pg_ixo.pg_users[21].username
-        pgPassword  = urlencode(module.postgres-operator[0].database_password[var.pg_ixo.pg_users[21].username])
+        pgPassword  = urlencode(local.pg_passwords[var.pg_ixo.pg_users[21].username])
       }
     )
   }
